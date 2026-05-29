@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<meta name="theme-color" content="#111111" />
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon.svg" />
+<title>反應力訓練器</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", Arial, sans-serif;
+    background: #101010;
+    color: #fff;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+  }
+  .app { width: min(94vw, 560px); text-align: center; }
+  h1 { margin: 0 0 8px; font-size: 30px; }
+  .sub { color: #bbb; margin-bottom: 16px; line-height: 1.5; }
+  .card {
+    background: #1b1b1b;
+    border: 1px solid #333;
+    border-radius: 24px;
+    padding: 18px;
+    box-shadow: 0 16px 50px rgba(0,0,0,.35);
+  }
+  #gameArea {
+    height: 340px;
+    border-radius: 22px;
+    background: #2c2c2c;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 14px 0;
+    user-select: none;
+    touch-action: manipulation;
+    font-size: 34px;
+    font-weight: 900;
+    cursor: pointer;
+  }
+  #gameArea:active { transform: scale(.99); }
+  .idle { background: #2c2c2c !important; }
+  .wait { background: #a62929 !important; }
+  .go { background: #0f9f5c !important; }
+  .bad { background: #751b1b !important; }
+  button {
+    width: 100%;
+    border: none;
+    border-radius: 16px;
+    padding: 15px 16px;
+    background: white;
+    color: #111;
+    font-size: 19px;
+    font-weight: 900;
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .stat {
+    background: #141414;
+    border: 1px solid #333;
+    border-radius: 16px;
+    padding: 12px 6px;
+  }
+  .label { color: #aaa; font-size: 13px; margin-bottom: 6px; }
+  .value { font-size: 21px; font-weight: 900; }
+  .history {
+    color: #aaa;
+    margin-top: 12px;
+    font-size: 14px;
+    min-height: 22px;
+    line-height: 1.5;
+  }
+  .tips {
+    text-align: left;
+    margin-top: 14px;
+    color: #ccc;
+    line-height: 1.65;
+    font-size: 14px;
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <h1>反應力訓練器</h1>
+  <div class="sub">畫面變綠再點。太早點會失敗。適合每天短時間訓練。</div>
+
+  <section class="card">
+    <button id="startBtn">開始訓練</button>
+    <div id="gameArea" class="idle">準備</div>
+
+    <div class="stats">
+      <div class="stat"><div class="label">本次</div><div class="value" id="lastTime">--</div></div>
+      <div class="stat"><div class="label">平均</div><div class="value" id="avgTime">--</div></div>
+      <div class="stat"><div class="label">最佳</div><div class="value" id="bestTime">--</div></div>
+    </div>
+
+    <div class="history" id="history">紀錄：尚無</div>
+
+    <div class="tips">
+      <b>建議：</b><br>
+      每次 10～20 回合即可。不要亂猜，要等真的看到綠色才點。<br>
+      目標先穩定 220ms 以下，再追求 200ms。
+    </div>
+  </section>
+</main>
+
+<script>
+const startBtn = document.getElementById("startBtn");
+const gameArea = document.getElementById("gameArea");
+const lastTimeEl = document.getElementById("lastTime");
+const avgTimeEl = document.getElementById("avgTime");
+const bestTimeEl = document.getElementById("bestTime");
+const historyEl = document.getElementById("history");
+
+let state = "idle";
+let timeoutId = null;
+let goTime = 0;
+let records = [];
+
+const savedBest = localStorage.getItem("reactionBest");
+if (savedBest) bestTimeEl.textContent = savedBest + "ms";
+
+function startRound() {
+  clearTimeout(timeoutId);
+  state = "waiting";
+  gameArea.className = "wait";
+  gameArea.textContent = "等一下...";
+  startBtn.textContent = "訓練中";
+
+  const delay = Math.floor(1200 + Math.random() * 3600);
+  timeoutId = setTimeout(() => {
+    state = "go";
+    gameArea.className = "go";
+    gameArea.textContent = "點！";
+    goTime = performance.now();
+    if (navigator.vibrate) navigator.vibrate(20);
+  }, delay);
+}
+
+function tap() {
+  if (state === "idle") return;
+
+  if (state === "waiting") {
+    clearTimeout(timeoutId);
+    state = "idle";
+    gameArea.className = "bad";
+    gameArea.textContent = "太早了";
+    startBtn.textContent = "重新開始";
+    return;
+  }
+
+  if (state === "go") {
+    const reaction = Math.round(performance.now() - goTime);
+    records.push(reaction);
+    if (records.length > 20) records.shift();
+
+    const avg = Math.round(records.reduce((a, b) => a + b, 0) / records.length);
+
+    lastTimeEl.textContent = reaction + "ms";
+    avgTimeEl.textContent = avg + "ms";
+
+    const best = Number(localStorage.getItem("reactionBest") || Infinity);
+    if (reaction < best) localStorage.setItem("reactionBest", reaction);
+    bestTimeEl.textContent = localStorage.getItem("reactionBest") + "ms";
+
+    historyEl.textContent = "紀錄：" + records.slice(-10).map(x => x + "ms").join("、");
+
+    state = "idle";
+    gameArea.className = "idle";
+    gameArea.textContent = reaction <= 200 ? "很快！" : reaction <= 250 ? "不錯" : "再快一點";
+    startBtn.textContent = "下一回合";
+  }
+}
+
+startBtn.addEventListener("click", startRound);
+gameArea.addEventListener("click", tap);
+gameArea.addEventListener("touchstart", e => {
+  e.preventDefault();
+  tap();
+}, { passive: false });
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js"));
+}
+</script>
+</body>
+</html>
